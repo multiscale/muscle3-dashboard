@@ -93,12 +93,14 @@ class Dashboard(pn.viewable.Viewer):
 
         # Run page, top to bottom: a crash banner (only on failure), the
         # simulation graph (components coloured by status, click one for its
-        # summary + logs), the clicked component's summary, then the log files.
+        # summary + logs), the clicked component's summary, the log files, then
+        # the (collapsed until opened) profiling plots.
         run_page = pn.Column(
             self.crash_analysis_viewer,
             self.ymmsl_graph_viewer,
             self.component_summary_viewer,
             self.log_files_viewer,
+            self.profiling_information_viewer,
             sizing_mode="stretch_width",
         )
         # A run with recorder (tap) actors additionally gets one tab per
