@@ -34,10 +34,6 @@ writing its traffic through `muscle3_dashboard.recorder` -- no dashboard-side
 configuration needed, since a recorder is recognised purely by its on-disk
 footprint.
 
-```bash
-pip install muscle3-dashboard[recording]
-```
-
 Bring two things: a `deserialize(bytes) -> your_message` function per port,
 and a `config` file defining `extract(message) -> dict[str, xarray.Dataset]`
 (or a `State` class -- see `muscle3_dashboard.visualization.base_state` --
