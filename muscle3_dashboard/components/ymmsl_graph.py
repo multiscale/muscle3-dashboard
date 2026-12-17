@@ -5,8 +5,12 @@ from collections.abc import Callable
 
 import panel as pn
 import param
+from ymmsl import load_as
+from ymmsl.v0_2 import Configuration, ResolveTimelineException
+from ymmsl2svg.main import configuration2svg
+from ymmsl2svg.settings import settings as ymmsl2svg_settings
 
-from muscle3_dashboard.constants import CARD_MARGIN, SHOW_PORT_ICONS
+from muscle3_dashboard.constants import CARD_MARGIN
 from muscle3_dashboard.data_manager import DataManager
 from muscle3_dashboard.instances import base_name
 from muscle3_dashboard.loganalyzer.manager import ComponentStatus
@@ -14,10 +18,15 @@ from muscle3_dashboard.reactive import encode_markup
 
 logger = logging.getLogger(__name__)
 
+# Draw without ymmsl2svg's debug overlays. Only 0.1 has this setting (on by
+# default); 0.2 dropped it along with the overlays.
+if hasattr(ymmsl2svg_settings, "debug"):
+    ymmsl2svg_settings.debug = False
+
 #: MUSCLE3 docs section ("Designing the connections") with the gMMSL diagram
 #: explaining how conduits connect the port operators (F_INIT / O_I / S / O_F)
-#: across time scales — the annotations whose mismatch makes ymmsl2svg's strict
-#: timeline check fail.
+#: across time scales — the annotations whose mismatch makes ymmsl2svg's
+#: timeline check fail (and the graph undrawable).
 _TIMELINE_DOCS_URL = (
     "https://muscle3.readthedocs.io/en/latest/tutorial.html#designing-the-connections"
 )
@@ -96,16 +105,6 @@ def _legend_html() -> str:
     )
 
 
-try:
-    from ymmsl import load_as
-    from ymmsl.v0_2 import Configuration, TimelineTree
-    from ymmsl2svg.main import configuration2svg
-    from ymmsl2svg.settings import settings as ymmsl2svg_settings
-except ImportError:  # optional "graph" extra not installed
-    configuration2svg = None
-    ymmsl2svg_settings = None
-
-
 class _ClickableSVG(pn.reactive.ReactiveHTML):
     """Render an SVG string and report the clicked component.
 
@@ -169,14 +168,12 @@ class _ClickableSVG(pn.reactive.ReactiveHTML):
 class YmmslGraphViewer(pn.viewable.Viewer):
     """Render the run's coupling diagram from its ``configuration.ymmsl``.
 
-    Visualization needs the optional ``ymmsl2svg`` dependency
-    (``pip install muscle3-dashboard[graph]``); without it, a missing config,
-    or an unvisualizable model, a short message and a component dropdown are
-    shown instead. Component boxes are coloured by status (crashed also
-    outlined); clicking a component (or picking it from the dropdown) invokes
-    ``on_select`` with its name to show that component's logs. ymmsl2svg is
-    called at most once per run -- the diagram is static, so later ticks only
-    re-colour the cached SVG rather than re-rendering it.
+    With a missing config or an unvisualizable model, a short message and a
+    component dropdown are shown instead. Component boxes are coloured by
+    status (crashed also outlined); clicking a component (or picking it from
+    the dropdown) invokes ``on_select`` with its name to show that component's
+    logs. ymmsl2svg is called at most once per run -- the diagram is static, so
+    later ticks only re-colour the cached SVG rather than re-rendering it.
     """
 
     def __init__(
@@ -187,10 +184,10 @@ class YmmslGraphViewer(pn.viewable.Viewer):
         super().__init__()
         self.data_manager = data_manager
         self.on_select = on_select
-        self._base_svg: str | None = None  # rendered graph, before styling
-        self._rendered = False
-        # ymmsl2svg has been called for good (drawn, or definitively failed) and
-        # must not be retried each tick; the config is static once present.
+        # Rendered graph before styling; None while there is no graph.
+        self._base_svg: str | None = None
+        # The config was found and drawn (or failed to draw) once; it is static
+        # once present, so don't retry each tick.
         self._svg_done = False
         self._styled: dict[str, tuple[str, float]] = {}  # name -> (status, opacity)
         # base name -> monotonic time its log was last seen to change, and
@@ -200,7 +197,8 @@ class YmmslGraphViewer(pn.viewable.Viewer):
 
         self.graph = _ClickableSVG()
         self.graph.param.watch(self._on_click, "component")
-        # Small, click-to-expand "approximate layout" warning (<details>).
+        # Click-to-expand timeline error with a docs link (<details>), shown
+        # with the fallback when ymmsl2svg rejects the model's timelines.
         self.note = pn.pane.HTML(visible=False, sizing_mode="stretch_width")
         # Colour key for the status fills; shown only alongside the graph.
         self.legend = pn.pane.HTML(
@@ -218,10 +216,10 @@ class YmmslGraphViewer(pn.viewable.Viewer):
         )
         self.fallback_select.param.watch(self._on_fallback_select, "value")
         self.card = pn.Card(
-            self.note,
             self.graph,
             self.legend,
             self.message,
+            self.note,
             self.fallback_select,
             title="Simulation graph",
             sizing_mode="stretch_width",
@@ -241,15 +239,6 @@ class YmmslGraphViewer(pn.viewable.Viewer):
 
     def render(self) -> None:
         """Render configuration.ymmsl into the graph, with fallbacks."""
-        if configuration2svg is None:
-            # A missing dependency won't change while we run: settle for good.
-            self._svg_done = True
-            self._show_message(
-                "Install the optional `ymmsl2svg` dependency to see the "
-                "simulation graph: `pip install muscle3-dashboard[graph]`."
-            )
-            return
-
         config = self.data_manager.run_folder / "configuration.ymmsl"
         if not config.is_file():
             # The config may yet be written; keep polling (cheaply) for it.
@@ -273,45 +262,39 @@ class YmmslGraphViewer(pn.viewable.Viewer):
             self._show_message(f"Could not load `{config.name}`: {load_error}")
             return
 
-        ymmsl2svg_settings.debug = False
-        ymmsl2svg_settings.check_timelines = False
-        # hasattr-guarded so an older ymmsl2svg without the option still renders.
-        if not SHOW_PORT_ICONS and hasattr(ymmsl2svg_settings, "disable_port_icons"):
-            ymmsl2svg_settings.disable_port_icons()
         try:
             svg = configuration2svg(cfg)
+        except ResolveTimelineException as timeline_error:
+            # ymmsl2svg checks timelines strictly and can't draw a model whose
+            # timelines don't validate (e.g. time-scale bridges / accumulators).
+            logger.warning("Could not visualize %s: %s", config, timeline_error)
+            self._show_message(
+                f"Could not visualize `{config.name}`: its timelines are inconsistent."
+            )
+            self.note.object = self._timeline_note(timeline_error)
+            self.note.visible = True
+            return
         except Exception as draw_error:
             logger.warning("Could not visualize %s: %s", config, draw_error)
             self._show_message(f"Could not visualize `{config.name}`: {draw_error}")
             return
 
-        # Timelines that don't validate (e.g. time-scale bridges / accumulators)
-        # still draw fine, but the layout is approximate — flag it.
-        note_html = ""
-        try:
-            TimelineTree(cfg.root_model()).check_consistent()
-        except Exception as timeline_error:
-            note_html = self._approximate_note(timeline_error)
-
         self._base_svg = str(svg)
-        self._rendered = True
         self.graph.visible = True
         self.legend.visible = True
         self.fallback_select.visible = False
         self.message.visible = False
-        self.note.object = note_html
-        self.note.visible = bool(note_html)
         self._apply_styling()
 
     @staticmethod
-    def _approximate_note(error: Exception) -> str:
-        """Small, click-to-expand notice carrying the full strict error, with a
-        link to the docs explaining the timeline/operator annotations."""
+    def _timeline_note(error: Exception) -> str:
+        """Small, click-to-expand notice carrying the full timeline error, with
+        a link to the docs explaining the timeline/operator annotations."""
         details = html.escape(str(error))
         return (
             '<details style="font-size:0.8em;opacity:0.8;margin:2px 4px">'
-            '<summary style="cursor:pointer">&#9888; Timelines could not be '
-            "verified — layout is approximate (click for details)</summary>"
+            '<summary style="cursor:pointer">&#9888; Timeline check failed '
+            "(click for details)</summary>"
             '<pre style="white-space:pre-wrap;font-size:0.95em;margin:4px 0">'
             f"{details}</pre>"
             '<div style="font-size:0.95em">See the MUSCLE3 docs on '
@@ -466,15 +449,15 @@ class YmmslGraphViewer(pn.viewable.Viewer):
         if not self._svg_done:
             self.render()  # draws the graph or shows the message + dropdown
             return
-        if self._rendered:
+        if self._base_svg is not None:
             # The diagram is static; only statuses / recent activity evolve, so
             # re-colour the cached SVG when the sampled styling changes.
             styles = self._component_styles()
             if styles != self._styled:
                 self._apply_styling(styles)
         else:
-            # No graph and we won't retry ymmsl2svg; keep the dropdown current
-            # as components appear in the log.
+            # The config could not be drawn; keep the dropdown current as
+            # components appear in the log.
             self._populate_fallback()
 
     def __panel__(self):
