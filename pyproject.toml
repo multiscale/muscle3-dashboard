@@ -24,6 +24,8 @@ dependencies = [
     "xarray",
     "zarr",
     "holoviews",
+    # Profiling card renders muscle3's own (matplotlib) profiling plots.
+    "matplotlib",
     "param",
     # Recorder base/collection use libmuscle.Message.
     "muscle3>=0.11",
