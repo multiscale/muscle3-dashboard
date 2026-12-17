@@ -6,7 +6,7 @@ from collections.abc import Callable
 import panel as pn
 import param
 from ymmsl import load_as
-from ymmsl.v0_2 import Configuration, check_timelines
+from ymmsl.v0_2 import Configuration, ResolveTimelineException
 from ymmsl2svg.main import configuration2svg
 from ymmsl2svg.settings import settings as ymmsl2svg_settings
 
@@ -18,13 +18,15 @@ from muscle3_dashboard.reactive import encode_markup
 
 logger = logging.getLogger(__name__)
 
-# Draw without ymmsl2svg's debug overlays.
-ymmsl2svg_settings.debug = False
+# Draw without ymmsl2svg's debug overlays. Only 0.1 has this setting (on by
+# default); 0.2 dropped it along with the overlays.
+if hasattr(ymmsl2svg_settings, "debug"):
+    ymmsl2svg_settings.debug = False
 
 #: MUSCLE3 docs section ("Designing the connections") with the gMMSL diagram
 #: explaining how conduits connect the port operators (F_INIT / O_I / S / O_F)
-#: across time scales — the annotations whose mismatch makes ymmsl2svg's strict
-#: timeline check fail.
+#: across time scales — the annotations whose mismatch makes ymmsl2svg's
+#: timeline check fail (and the graph undrawable).
 _TIMELINE_DOCS_URL = (
     "https://muscle3.readthedocs.io/en/latest/tutorial.html#designing-the-connections"
 )
@@ -195,7 +197,8 @@ class YmmslGraphViewer(pn.viewable.Viewer):
 
         self.graph = _ClickableSVG()
         self.graph.param.watch(self._on_click, "component")
-        # Small, click-to-expand "approximate layout" warning (<details>).
+        # Click-to-expand timeline error with a docs link (<details>), shown
+        # with the fallback when ymmsl2svg rejects the model's timelines.
         self.note = pn.pane.HTML(visible=False, sizing_mode="stretch_width")
         # Colour key for the status fills; shown only alongside the graph.
         self.legend = pn.pane.HTML(
@@ -213,10 +216,10 @@ class YmmslGraphViewer(pn.viewable.Viewer):
         )
         self.fallback_select.param.watch(self._on_fallback_select, "value")
         self.card = pn.Card(
-            self.note,
             self.graph,
             self.legend,
             self.message,
+            self.note,
             self.fallback_select,
             title="Simulation graph",
             sizing_mode="stretch_width",
@@ -261,37 +264,37 @@ class YmmslGraphViewer(pn.viewable.Viewer):
 
         try:
             svg = configuration2svg(cfg)
+        except ResolveTimelineException as timeline_error:
+            # ymmsl2svg checks timelines strictly and can't draw a model whose
+            # timelines don't validate (e.g. time-scale bridges / accumulators).
+            logger.warning("Could not visualize %s: %s", config, timeline_error)
+            self._show_message(
+                f"Could not visualize `{config.name}`: its timelines are inconsistent."
+            )
+            self.note.object = self._timeline_note(timeline_error)
+            self.note.visible = True
+            return
         except Exception as draw_error:
             logger.warning("Could not visualize %s: %s", config, draw_error)
             self._show_message(f"Could not visualize `{config.name}`: {draw_error}")
             return
-
-        # Timelines that don't validate (e.g. time-scale bridges / accumulators)
-        # still draw fine, but the layout is approximate — flag it.
-        note_html = ""
-        try:
-            check_timelines(cfg.root_model())
-        except Exception as timeline_error:
-            note_html = self._approximate_note(timeline_error)
 
         self._base_svg = str(svg)
         self.graph.visible = True
         self.legend.visible = True
         self.fallback_select.visible = False
         self.message.visible = False
-        self.note.object = note_html
-        self.note.visible = bool(note_html)
         self._apply_styling()
 
     @staticmethod
-    def _approximate_note(error: Exception) -> str:
-        """Small, click-to-expand notice carrying the full strict error, with a
-        link to the docs explaining the timeline/operator annotations."""
+    def _timeline_note(error: Exception) -> str:
+        """Small, click-to-expand notice carrying the full timeline error, with
+        a link to the docs explaining the timeline/operator annotations."""
         details = html.escape(str(error))
         return (
             '<details style="font-size:0.8em;opacity:0.8;margin:2px 4px">'
-            '<summary style="cursor:pointer">&#9888; Timelines could not be '
-            "verified — layout is approximate (click for details)</summary>"
+            '<summary style="cursor:pointer">&#9888; Timeline check failed '
+            "(click for details)</summary>"
             '<pre style="white-space:pre-wrap;font-size:0.95em;margin:4px 0">'
             f"{details}</pre>"
             '<div style="font-size:0.95em">See the MUSCLE3 docs on '
