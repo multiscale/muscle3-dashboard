@@ -105,7 +105,7 @@ def _legend_html() -> str:
     )
 
 
-class _ClickableSVG(pn.reactive.ReactiveHTML):
+class ClickableSVG(pn.reactive.ReactiveHTML):
     """Render an SVG string and report the clicked component.
 
     The SVG is **percent-encoded** (``svg_enc``): Panel runs every string param
@@ -195,7 +195,7 @@ class YmmslGraphViewer(pn.viewable.Viewer):
         self._last_write: dict[str, float] = {}
         self._seen_mtime: dict[str, float] = {}
 
-        self.graph = _ClickableSVG()
+        self.graph = ClickableSVG()
         self.graph.param.watch(self._on_click, "component")
         # Click-to-expand timeline error with a docs link (<details>), shown
         # with the fallback when ymmsl2svg rejects the model's timelines.
