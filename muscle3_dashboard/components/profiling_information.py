@@ -43,7 +43,7 @@ class PlotPane(pn.viewable.Viewer):
             visible=self.mpl_pane.param.object.rx.is_(None),
         )
         self.view = pn.Column(
-            pn.widgets.Button(name="🔄️ Refresh plot", on_click=self.refresh),
+            pn.widgets.Button(label="🔄️ Refresh plot", on_click=self.refresh),
             self.error,
             self.mpl_pane,
         )
@@ -62,7 +62,10 @@ class PlotPane(pn.viewable.Viewer):
                 self.plot_method(self.db_path)
                 self.figure = plt.gcf()
             except Exception as exc:
-                self.error.object = f"Got an error during plotting: {exc}"
+                import traceback
+
+                exc_txt = "".join(traceback.format_exception(exc))
+                self.error.object = f"Got an error during plotting:\n\n```{exc_txt}```"
                 self.figure = None
         self.mpl_pane.object = self.figure
 
