@@ -29,23 +29,19 @@ muscle_dashboard path/to/my/muscle/simulation/workdir
   * on a crash, the component most likely responsible outlined and its log
     opened automatically
   * click a component to see its ports, program, settings, description and
-    logs; referenced text files open in a read-only viewer with copy-path
-    and copy-contents buttons
+    logs
 * **Logging**
   * the run's status and when its logs were last updated
   * crash analysis: on failure, the component(s) most likely responsible
-    and any collateral crashes
-  * the manager log and each component's stdout/stderr, with an instance
-    selector for multiplicity (vector-port) components
+  * the manager log and (when a component is selected) the `stdout` and `stderr` logs of the component
 * **Profiling plots**
-  * MUSCLE3's instances, resources and timeline plots, made from the run's
-    `performance.sqlite` (see the
-    [MUSCLE3 profiling documentation](https://muscle3.readthedocs.io/en/latest/profiling.html))
+  * MUSCLE3's profiling plots: instances, resources and timeline plots. See the
+    [MUSCLE3 profiling documentation](https://muscle3.readthedocs.io/en/latest/profiling.html)
 
 # m3dash: browse all your runs
 
-`m3dash` finds your MUSCLE3 runs (via SLURM, running `muscle_manager`
-processes and a scan of the directories you give it) and serves a page
+`m3dash` finds your MUSCLE3 runs via SLURM, running `muscle_manager`
+processes and a scan of the directories you give it. It serves a page
 that lists them, with a dashboard for each run.
 
 ## Commands
