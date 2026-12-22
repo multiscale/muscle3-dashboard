@@ -17,7 +17,7 @@ dependencies = [
     "click",
     "panel",
     # Simulation graph card; ymmsl is also imported directly (ymmsl.v0_2).
-    "ymmsl2svg",
+    "ymmsl2svg>=0.2",
     "ymmsl>=0.18",
     # Shared State/Plotter + Zarr recorder base for live/replay tabs.
     "numpy",

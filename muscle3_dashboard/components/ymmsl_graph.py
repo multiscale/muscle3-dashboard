@@ -7,8 +7,7 @@ import panel as pn
 import param
 from ymmsl import load_as
 from ymmsl.v0_2 import Configuration, ResolveTimelineException
-from ymmsl2svg.main import configuration2svg
-from ymmsl2svg.settings import settings as ymmsl2svg_settings
+from ymmsl2svg import configuration2svg
 
 from muscle3_dashboard.constants import CARD_MARGIN
 from muscle3_dashboard.data_manager import DataManager
@@ -17,11 +16,6 @@ from muscle3_dashboard.loganalyzer.manager import ComponentStatus
 from muscle3_dashboard.reactive import encode_markup
 
 logger = logging.getLogger(__name__)
-
-# Draw without ymmsl2svg's debug overlays. Only 0.1 has this setting (on by
-# default); 0.2 dropped it along with the overlays.
-if hasattr(ymmsl2svg_settings, "debug"):
-    ymmsl2svg_settings.debug = False
 
 #: MUSCLE3 docs section ("Designing the connections") with the gMMSL diagram
 #: explaining how conduits connect the port operators (F_INIT / O_I / S / O_F)
@@ -105,7 +99,7 @@ def _legend_html() -> str:
     )
 
 
-class _ClickableSVG(pn.reactive.ReactiveHTML):
+class ClickableSVG(pn.reactive.ReactiveHTML):
     """Render an SVG string and report the clicked component.
 
     The SVG is **percent-encoded** (``svg_enc``): Panel runs every string param
@@ -195,7 +189,7 @@ class YmmslGraphViewer(pn.viewable.Viewer):
         self._last_write: dict[str, float] = {}
         self._seen_mtime: dict[str, float] = {}
 
-        self.graph = _ClickableSVG()
+        self.graph = ClickableSVG()
         self.graph.param.watch(self._on_click, "component")
         # Click-to-expand timeline error with a docs link (<details>), shown
         # with the fallback when ymmsl2svg rejects the model's timelines.
@@ -249,12 +243,8 @@ class YmmslGraphViewer(pn.viewable.Viewer):
         # final: draw (or fail) once and never call it again.
         self._svg_done = True
 
-        # Parsing the ymmsl file dominates the render cost (~40 ms vs ~4 ms to
-        # draw), so parse it once and reuse it. The drawing is identical whether
-        # or not timelines validate — the strict check only raises, it doesn't
-        # change the layout — so always draw non-strict and verify the timelines
-        # separately and cheaply (~1 ms), instead of drawing a second time when
-        # the strict check fails.
+        # Load errors (bad YAML / schema) and draw errors (e.g. inconsistent
+        # timelines, which configuration2svg checks strictly) are reported apart.
         try:
             cfg = load_as(Configuration, config)
         except Exception as load_error:
