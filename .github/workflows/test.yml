@@ -23,7 +23,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: pip install .[dev,recording]
+        run: pip install .[dev]
 
       - name: Run Ruff linter
         run: ruff check --output-format=github
